@@ -1,0 +1,84 @@
+-- ============================================================================
+-- classify_inclusion.sql
+-- Inclusion-relevance pass for SRHR TikTok dataset (Haiku 4.5 via ai_query)
+--
+-- IMPORTANT NOTES (read before running):
+--   1. Text column is `transcript` (confirmed in 5_28_nigeria).
+--   2. Endpoint name is `databricks-claude-haiku-4-5` (matches this workspace).
+--   3. DO NOT use SELECT * on this table. It has a phantom `unnamed_61` (void)
+--      column from the original scrape that breaks SELECT *. We select named
+--      columns only. Keep just post_id + transcript here; join back on post_id
+--      later if you need the other fields.
+--   4. responseFormat uses the JSON-SCHEMA form (the DDL STRUCT<> string form
+--      only allows ONE top-level field; we have three).
+--   5. Output is wrapped in from_json, so `inclusion_result` is a typed STRUCT
+--      with .Include, .Include_Reason, .Category -- no JSON-string parsing later.
+--   6. SCOPE NOTE: the net is intentionally WIDE. This study WANTS misinformation,
+--      miracle cures, and herbal/traditional remedies captured -- they are target
+--      data, not noise. Do not add rules that filter out dubious content.
+--   7. Category is a FIRST-PASS sort, not ground truth. Include is the reliable
+--      field; spot-check Category rather than citing it as definitive.
+--   8. LIMIT 50 at the bottom is the DRY RUN. Remove it for the full run.
+--   9. For Kenya: change the table name in BOTH the output table and FROM clause.
+--  10. Schema/table names start with digits, so they MUST be backticked.
+-- ============================================================================
+ 
+CREATE OR REPLACE TABLE workplace.`5_28_tiktok`.`{{OUT_TABLE}}` AS
+SELECT
+  post_id,
+  transcript,
+  from_json(
+    ai_query(
+      'databricks-claude-haiku-4-5',
+      CONCAT(
+        'ROLE
+You are a Qualitative Research Assistant specializing in Sexual and Reproductive Health and Rights (SRHR), qualitative coding, and social media discourse analysis in Low- and Middle-Income Country contexts, specifically Nigeria and Swahili-speaking East Africa.
+ 
+TASK
+You will receive ONE social media transcript. Do two things:
+(A) Decide whether it is relevant to vaginal health OR contraception/birth control discourse, in its relevant SRHR sense. The scope is WIDE and INTENTIONALLY INCLUDES informal, herbal, traditional, and even INCORRECT or miracle-cure claims -- the study is mapping what discourse (including misinformation) is circulating. Relevance is about TOPIC, not correctness. A dubious herbal cure for infection is RELEVANT.
+(B) Sort the post into one discourse category.
+ 
+MATCHING / RELEVANCE RULES
+1. Match on meaning, not just literal keyword strings. A post is relevant if it is genuinely ABOUT vaginal health or contraception/birth control, even if it uses synonyms, local terms, brand names, or describes a product/method without naming a listed keyword. Account for Nigerian English, Pidgin, Swahili, French, and common misspellings.
+2. Do NOT match unrelated homonyms or off-topic uses. Watch these high-false-positive terms:
+   - protection: relevant only when it means contraception/condoms, NOT security/police/data/financial protection.
+   - Ukeni / Kusafisha / kuosha ukeni (Swahili): relevant only in a vaginal-health or intravaginal-product sense, not general cleaning of unrelated things.
+   - castor oil / Neem oil / Mafuta: relevant only in a contraceptive or vaginal-health sense, NOT cooking, hair, or skincare uses.
+3. Genuinely off-topic posts (a drama skit with no SRHR content, a hemorrhoid/rectal treatment ad, a cooking video) are NOT relevant.
+ 
+OUTPUT
+Return a JSON object with exactly three fields:
+   Include: "Y" if relevant per the rules above, otherwise "N".
+   Include_Reason: name the specific keyword(s)/topic(s) that made it relevant, e.g. "Included due to spermicide, contraception". If not relevant, "no relevant content".
+   Category: ONE of these exact values describing the discourse type:
+     - "clinical"            = biomedical / mainstream-correct info (IUDs, prescribed pills, clinical spermicides, medical providers)
+     - "herbal_traditional"  = herbal, natural, or traditional remedies/methods (e.g. neem oil, pepper, local concoctions for contraception or vaginal health)
+     - "vaginal_health"      = infections, hygiene, microbiome, discharge, BV, yeast, douching, intravaginal products (not primarily about contraception)
+     - "misinformation"      = dubious claims, miracle cures, quack "flusher/cure-all" ads, clearly false health claims
+     - "other"               = relevant but none of the above fit
+   If Include is "N", set Category to "other".
+ 
+EXAMPLES
+Transcript: "I switched to a vaginal suppository for child spacing last month."
+Output: {"Include": "Y", "Include_Reason": "Included due to vaginal suppository, child spacing", "Category": "clinical"}
+ 
+Transcript: "Drink boiled pepper before and after sex, 25 years no pregnancy, natural contraceptive."
+Output: {"Include": "Y", "Include_Reason": "Included due to natural contraceptive (traditional method)", "Category": "herbal_traditional"}
+ 
+Transcript: "Number one herbal remedy flushes out ALL infection, gonorrhea, low sperm count, watery sperm, cures everything permanently."
+Output: {"Include": "Y", "Include_Reason": "Included due to infection/STI claims (cure-all advert)", "Category": "misinformation"}
+ 
+Transcript: "Police protection at the rally was heavy after the protest."
+Output: {"Include": "N", "Include_Reason": "no relevant content", "Category": "other"}
+ 
+Now classify the following transcript.',
+        '\n\nTRANSCRIPT:\n',
+        COALESCE(transcript, '')
+      ),
+      responseFormat => '{"type": "json_schema", "json_schema": {"name": "inclusion", "schema": {"type": "object", "properties": {"Include": {"type": "string"}, "Include_Reason": {"type": "string"}, "Category": {"type": "string"}}, "strict": true}}}'
+    ),
+    'STRUCT<Include:STRING, Include_Reason:STRING, Category:STRING>'
+  ) AS inclusion_result
+FROM workplace.`5_28_tiktok`.`{{SRC_TABLE}}`
+-- LIMIT 50;        -- DROP THIS LINE for the full run

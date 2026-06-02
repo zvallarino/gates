@@ -1,0 +1,18 @@
+@"
+.venv/
+*.xlsx
+*.csv
+__pycache__/
+*.pyc
+"@ | Set-Content .gitignore
+
+gitignore# Python virtual environment
+.venv/
+
+# Data exports
+*.xlsx
+*.csv
+
+# Python cruft
+__pycache__/
+*.pyc
