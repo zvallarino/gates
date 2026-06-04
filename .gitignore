@@ -1,18 +1,32 @@
-@"
+# Python virtual environment
 .venv/
-*.xlsx
-*.csv
-__pycache__/
-*.pyc
-"@ | Set-Content .gitignore
-
-gitignore# Python virtual environment
-.venv/
-
-# Data exports
-*.xlsx
-*.csv
 
 # Python cruft
 __pycache__/
 *.pyc
+*.pyo
+*.pyd
+
+# Data files / exports
+*.xlsx
+*.csv
+*.parquet
+*.db
+*.sqlite
+
+# Checkpoint / pickle files
+*.pkl
+
+# Specific scripts
+run_classification.py
+
+# Old files
+oldfiles/
+
+# Logs and temp
+*.log
+*.tmp
+
+# Environment / secrets
+.env
+payload.json
