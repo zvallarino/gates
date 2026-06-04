@@ -1,5 +1,5 @@
 -- ============================================================================
--- classify_inclusion.sql
+-- classify_inclusion.sql  (v2 -- terse output)
 -- Inclusion-relevance pass for SRHR TikTok dataset (Haiku 4.5 via ai_query)
 --
 -- IMPORTANT NOTES (read before running):
@@ -21,6 +21,18 @@
 --   8. LIMIT 50 at the bottom is the DRY RUN. Remove it for the full run.
 --   9. For Kenya: change the table name in BOTH the output table and FROM clause.
 --  10. Schema/table names start with digits, so they MUST be backticked.
+--  11. failOnError => false means ai_query returns {result, errorMessage}; we
+--      access .result for the from_json wrap. Failed rows come back NULL in
+--      inclusion_result and are caught by the UNPARSED_FAIL_THRESHOLD in Python.
+--
+-- v2 changes (vs original):
+--   * Include_Reason is now TERSE: just the term(s) from the post that made it
+--     relevant, no "Included due to..." preamble, no parenthetical explanations.
+--     For irrelevant rows, "none" instead of "no relevant content".
+--   * Updated all EXAMPLES to match the new terse style (model copies examples
+--     >> instructions, so this is required for compliance).
+--   * Rationale: output tokens dominate LLM latency. Matches the v3 terse style
+--     of classify_exclusion.sql so downstream join columns are consistent.
 -- ============================================================================
  
 CREATE OR REPLACE TABLE workplace.`5_28_tiktok`.`{{OUT_TABLE}}` AS
@@ -50,35 +62,37 @@ MATCHING / RELEVANCE RULES
 OUTPUT
 Return a JSON object with exactly three fields:
    Include: "Y" if relevant per the rules above, otherwise "N".
-   Include_Reason: name the specific keyword(s)/topic(s) that made it relevant, e.g. "Included due to spermicide, contraception". If not relevant, "no relevant content".
+   Include_Reason: JUST the specific term(s) from the post that made it relevant -- terse, no full sentence, no "Included due to..." prefix, no parenthetical explanations. Examples of valid values: "vaginal suppository, child spacing", "natural contraceptive", "infection, gonorrhea", "yeast infection". For irrelevant posts, use exactly "none".
    Category: ONE of these exact values describing the discourse type:
-     - "clinical"            = biomedical / mainstream-correct info (IUDs, prescribed pills, clinical spermicides, medical providers)
+     - "clinical"            = biomedical / mainstream-correct info (IUDs, intravaginal devices/products, prescribed pills, clinical spermicides, medical providers)
      - "herbal_traditional"  = herbal, natural, or traditional remedies/methods (e.g. neem oil, pepper, local concoctions for contraception or vaginal health)
      - "vaginal_health"      = infections, hygiene, microbiome, discharge, BV, yeast, douching, intravaginal products (not primarily about contraception)
      - "misinformation"      = dubious claims, miracle cures, quack "flusher/cure-all" ads, clearly false health claims
      - "other"               = relevant but none of the above fit
    If Include is "N", set Category to "other".
  
-EXAMPLES
+EXAMPLES (note the terse Include_Reason values -- copy this style exactly)
 Transcript: "I switched to a vaginal suppository for child spacing last month."
-Output: {"Include": "Y", "Include_Reason": "Included due to vaginal suppository, child spacing", "Category": "clinical"}
+Output: {"Include": "Y", "Include_Reason": "vaginal suppository, child spacing", "Category": "clinical"}
  
 Transcript: "Drink boiled pepper before and after sex, 25 years no pregnancy, natural contraceptive."
-Output: {"Include": "Y", "Include_Reason": "Included due to natural contraceptive (traditional method)", "Category": "herbal_traditional"}
+Output: {"Include": "Y", "Include_Reason": "natural contraceptive, boiled pepper", "Category": "herbal_traditional"}
  
 Transcript: "Number one herbal remedy flushes out ALL infection, gonorrhea, low sperm count, watery sperm, cures everything permanently."
-Output: {"Include": "Y", "Include_Reason": "Included due to infection/STI claims (cure-all advert)", "Category": "misinformation"}
+Output: {"Include": "Y", "Include_Reason": "infection, gonorrhea, cure-all", "Category": "misinformation"}
  
 Transcript: "Police protection at the rally was heavy after the protest."
-Output: {"Include": "N", "Include_Reason": "no relevant content", "Category": "other"}
+Output: {"Include": "N", "Include_Reason": "none", "Category": "other"}
  
 Now classify the following transcript.',
         '\n\nTRANSCRIPT:\n',
         COALESCE(transcript, '')
       ),
-      responseFormat => '{"type": "json_schema", "json_schema": {"name": "inclusion", "schema": {"type": "object", "properties": {"Include": {"type": "string"}, "Include_Reason": {"type": "string"}, "Category": {"type": "string"}}, "strict": true}}}'
-    ),
+      responseFormat => '{"type": "json_schema", "json_schema": {"name": "inclusion", "schema": {"type": "object", "properties": {"Include": {"type": "string"}, "Include_Reason": {"type": "string"}, "Category": {"type": "string"}}, "strict": true}}}',
+      failOnError => false
+    ).result,
     'STRUCT<Include:STRING, Include_Reason:STRING, Category:STRING>'
   ) AS inclusion_result
 FROM workplace.`5_28_tiktok`.`{{SRC_TABLE}}`
--- LIMIT 50;        -- DROP THIS LINE for the full run
+-- LIMIT 50;       -- DRY RUN; remove for full run
+ 

@@ -23,7 +23,7 @@ MAX_MINUTES  = 90          # how long the SCRIPT waits; the query itself has no 
 # -----------------------------------------------------------------------------
 
 # optional guardrail against typos creating a junk table
-ALLOWED = {"nigeria", "kenya"}
+ALLOWED = {"nigeria", "kenya","india","pakistan"}
 if COUNTRY not in ALLOWED:
     raise SystemExit(f"Unknown country '{COUNTRY}'. Expected one of: {sorted(ALLOWED)}")
 
